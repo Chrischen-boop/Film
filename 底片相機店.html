@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="scroll-smooth bg-[#050505]">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LUMINA | 底片相機工藝金庫</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;0,800;1,400;1,600&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans:['Space Grotesk', 'sans-serif'],
+                        serif: ['Playfair Display', 'serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#fcf9f4',
+                            100: '#f5efe4',
+                            200: '#ead8bf',
+                            300: '#ddbd94',
+                            400: '#cf9e65',
+                            500: '#c58541',
+                            600: '#b86d34',
+                            700: '#99542e',
+                            800: '#7f452a',
+                            900: '#663924',
+                            950: '#381c10',
+                        },
+                        surface: '#080808',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Iconify -->
+    <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+
+    <style>
+        /* Base & Reset */
+        body {
+            background-color: #050505;
+            color: #f5efe4;
+            overflow-x: hidden;
+            cursor: none;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Global High-Quality Noise Texture */
+        .noise-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0.06;
+            background: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+
+        /* Custom Cursor */
+        .cursor-dot {
+            position: fixed;
+            top: 0; left: 0;
+            width: 10px; height: 10px;
+            background: #c58541;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 10000;
+            transform: translate(-50%, -50%);
+            transition: width 0.3s cubic-bezier(0.25, 1, 0.5, 1), height 0.3s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.3s;
+            mix-blend-mode: difference;
+        }
+        .cursor-ring {
+            position: fixed;
+            top: 0; left: 0;
+            width: 48px; height: 48px;
+            border: 1px solid rgba(197, 133, 65, 0.4);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate(-50%, -50%);
+            transition: transform 0.15s ease-out;
+        }
+        body.hovering .cursor-dot {
+            width: 80px; height: 80px;
+            background: #fff;
+            mix-blend-mode: difference;
+        }
+        body.hovering .cursor-ring {
+            opacity: 0;
+        }
+
+        /* WebGL Canvas Background */
+        #webgl-canvas {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            z-index: -2;
+            pointer-events: none;
+        }
+
+        /* Liquid Wipe Filter Element */
+        .liquid-image {
+            filter: url(#liquid-wipe);
+            transition: filter 0.5s ease;
+        }
+
+        /* Grid Guidelines (Awwwards aesthetic) */
+        .guide-lines {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100vh;
+            display: flex; justify-content: space-between;
+            pointer-events: none; z-index: -1;
+            padding: 0 5%;
+        }
+        .guide-line {
+            width: 1px; height: 100%;
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        /* 4-Column Clip Setup */
+        .clip-col-wrapper {
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+        }
+
+        /* Utilities */
+        .text-clip { overflow: hidden; display: inline-block; }
+        .text-clip-inner { display: inline-block; transform: translateY(110%); }
+        .glass-panel {
+            background: rgba(20, 20, 20, 0.3);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        /* Infinite Marquee */
+        @keyframes marquee {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+        .marquee-content {
+            display: inline-flex;
+            white-space: nowrap;
+            animation: marquee 25s linear infinite;
+        }
+    </style>
+</head>
+<body class="selection:bg-brand-600 selection:text-white relative antialiased">
+
+    <!-- Ambient / Global Effects -->
+    <div class="noise-overlay"></div>
+    <canvas id="webgl-canvas"></canvas>
+    <div class="cursor-dot"></div>
+    <div class="cursor-ring"></div>
+
+    <!-- SVG Filter for Liquid Wipe -->
+    <svg class="hidden">
+        <filter id="liquid-wipe" color-interpolation-filters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="0" xChannelSelector="R" yChannelSelector="G" id="liquid-displacement" />
+        </filter>
+    </svg>
+
+    <div class="guide-lines">
+        <div class="guide-line"></div>
+        <div class="guide-line"></div>
+        <div class="guide-line"></div>
+        <div class="guide-line"></div>
+        <div class="guide-line"></div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="fixed w-full top-0 z-50 mix-blend-difference px-6 py-8 flex justify-between items-center text-white pointer-events-none">
+        <div class="font-serif text-3xl font-bold tracking-widest hover-trigger pointer-events-auto">LUMINA.</div>
+        <div class="hidden md:flex gap-10 font-sans text-xs font-semibold tracking-[0.2em] uppercase pointer-events-auto">
+            <a href="#vault" class="hover:text-brand-400 transition-colors hover-trigger">01. The Vault</a>
+            <a href="#philosophy" class="hover:text-brand-400 transition-colors hover-trigger">02. Philosophy</a>
+            <a href="#collection" class="hover:text-brand-400 transition-colors hover-trigger">03. Collection</a>
+        </div>
+        <button class="hover-trigger pointer-events-auto flex flex-col gap-2 w-10">
+            <span class="w-full h-[2px] bg-white"></span>
+            <span class="w-2/3 h-[2px] bg-white ml-auto"></span>
+        </button>
+    </nav>
+
+    <!-- Hero Section (4-Column Clip Dropdown) -->
+    <section class="relative h-screen w-full flex overflow-hidden z-10" id="hero">
+        <!-- Overlay Dark Gradient -->
+        <div class="absolute inset-0 z-20 bg-gradient-to-t from-[#050505] via-transparent to-black/40 pointer-events-none"></div>
+
+        <!-- Columns -->
+        <div class="col-wrap relative flex-1 h-full overflow-hidden border-r border-white/5">
+            <div class="col-inner absolute inset-0 w-full h-full scale-[1.1]">
+                <img src="https://images.unsplash.com/photo-1516961642265-531546e84af2?q=80&w=1000" class="w-full h-full object-cover grayscale opacity-70" alt="Leica Camera">
+            </div>
+        </div>
+        <div class="col-wrap relative flex-1 h-full overflow-hidden border-r border-white/5">
+            <div class="col-inner absolute inset-0 w-full h-full scale-[1.1]">
+                <img src="https://images.unsplash.com/photo-1542382103-625d3fa84460?q=80&w=1000" class="w-full h-full object-cover grayscale opacity-70" alt="Film Rolls">
+            </div>
+        </div>
+        <div class="col-wrap relative flex-1 h-full overflow-hidden border-r border-white/5 hidden md:block">
+            <div class="col-inner absolute inset-0 w-full h-full scale-[1.1]">
+                <img src="https://images.unsplash.com/photo-1505624198937-c704aff72608?q=80&w=1000" class="w-full h-full object-cover grayscale opacity-70" alt="Vintage Lens">
+            </div>
+        </div>
+        <div class="col-wrap relative flex-1 h-full overflow-hidden hidden md:block">
+            <div class="col-inner absolute inset-0 w-full h-full scale-[1.1]">
+                <img src="https://images.unsplash.com/photo-1493774659426-d3a31e847cd6?q=80&w=1000" class="w-full h-full object-cover grayscale opacity-70" alt="Street Photography">
+            </div>
+        </div>
+
+        <!-- Hero Text -->
+        <div class="absolute inset-0 z-30 flex flex-col justify-center items-center pointer-events-none text-center px-4 mix-blend-difference">
+            <span class="text-clip mb-6 font-sans font-medium text-brand-300 tracking-[0.4em] text-xs md:text-sm uppercase">
+                <span class="text-clip-inner hero-text">Analog Heritage Preserved</span>
+            </span>
+            <h1 class="font-serif text-[18vw] md:text-[14vw] leading-[0.75] tracking-tighter text-white">
+                <span class="text-clip"><span class="text-clip-inner hero-text">SILVER</span></span><br>
+                <span class="text-clip"><span class="text-clip-inner hero-text text-brand-400 italic">Halide.</span></span>
+            </h1>
+        </div>
+
+        <!-- Scroll Indicator -->
+        <div class="absolute bottom-10 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-4 hover-trigger pointer-events-auto scroll-btn">
+            <span class="font-sans text-[10px] tracking-widest text-white/50 uppercase">Scroll to Explore</span>
+            <div class="w-[1px] h-12 bg-white/20 relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-1/2 bg-brand-400 scroll-line"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Infinite Marquee Section -->
+    <div class="py-8 border-y border-white/5 bg-white/[0.01] overflow-hidden relative z-10 flex">
+        <div class="marquee-content font-sans text-xl md:text-3xl tracking-widest uppercase text-white/60">
+            <span class="mx-6">Shoot Film</span>
+            <span class="mx-6 text-brand-500">✦</span>
+            <span class="mx-6">Preserve Light</span>
+            <span class="mx-6 text-brand-500">✦</span>
+            <span class="mx-6">Mechanical Perfection</span>
+            <span class="mx-6 text-brand-500">✦</span>
+            <span class="mx-6">Noise & Grain</span>
+            <span class="mx-6 text-brand-500">✦</span>
+            <!-- Duplicate for infinite loop -->
+            <span class="mx-6">Shoot Film</span>
+            <span class="mx-6 text-brand-500">✦</span>
+            <span class="mx-6">Preserve Light</span>
+            <span class="mx-6 text-brand-500">✦</span>
+            <span class="mx-6">Mechanical Perfection</span>
+            <span class="mx-6 text-brand-500">✦</span>
+            <span class="mx-6">Noise & Grain</span>
+            <span class="mx-6 text-brand-500">✦</span>
+        </div>
+    </div>
+
+    <!-- Core Values Section -->
+    <section id="philosophy" class="py-32 px-6 md:px-12 relative z-10 max-w-7xl mx-auto">
+        <div class="flex flex-col md:flex-row justify-between items-start mb-24">
+            <div class="max-w-3xl">
+                <span class="font-sans text-brand-500 text-xs font-semibold tracking-[0.2em] mb-6 block uppercase gs-reveal">02. Philosophy</span>
+                <h2 class="font-serif text-5xl md:text-7xl text-white gs-reveal leading-tight">
+                    拒絕數位速食，<br>
+                    <span class="text-white/40 italic">捕捉未見之光。</span>
+                </h2>
+            </div>
+            <p class="font-sans text-white/60 max-w-sm text-sm md:text-base mt-8 md:mt-auto leading-relaxed gs-reveal">
+                LUMINA 金庫致力於修復並傳承20世紀最頂級的光學工藝。我們相信，按下快門的每一次物理反饋，都是與時間最純粹的對話。
+            </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Value 1 -->
+            <div class="glass-panel rounded-[2rem] p-10 group gs-reveal hover-trigger">
+                <div class="mb-12">
+                    <span class="font-sans text-white/20 text-5xl font-light block mb-4">01</span>
+                    <iconify-icon icon="lucide:aperture" class="text-4xl text-brand-400"></iconify-icon>
+                </div>
+                <h3 class="font-serif text-3xl text-white mb-4">Analog Heritage<br><span class="text-white/40 text-xl italic">純粹傳承</span></h3>
+                <p class="text-white/50 text-sm leading-loose font-sans">
+                    從 Leica M3 到 Hasselblad 500C/M，我們嚴選並保養每一台擁有歷史底蘊的名機，讓傳奇的光學機械重現生機。
+                </p>
+            </div>
+            <!-- Value 2 -->
+            <div class="glass-panel rounded-[2rem] p-10 group gs-reveal hover-trigger">
+                <div class="mb-12">
+                    <span class="font-sans text-white/20 text-5xl font-light block mb-4">02</span>
+                    <iconify-icon icon="lucide:test-tubes" class="text-4xl text-brand-400"></iconify-icon>
+                </div>
+                <h3 class="font-serif text-3xl text-white mb-4">Chemical Magic<br><span class="text-white/40 text-xl italic">銀鹽魔法</span></h3>
+                <p class="text-white/50 text-sm leading-loose font-sans">
+                    提供全球最齊全的專業底片庫存，從高反差的黑白底片到極致細膩的彩色正片，探索化學反應帶來的色彩驚喜。
+                </p>
+            </div>
+            <!-- Value 3 -->
+            <div class="glass-panel rounded-[2rem] p-10 group gs-reveal hover-trigger">
+                <div class="mb-12">
+                    <span class="font-sans text-white/20 text-5xl font-light block mb-4">03</span>
+                    <iconify-icon icon="lucide:settings" class="text-4xl text-brand-400"></iconify-icon>
+                </div>
+                <h3 class="font-serif text-3xl text-white mb-4">Precision CLA<br><span class="text-white/40 text-xl italic">極致調校</span></h3>
+                <p class="text-white/50 text-sm leading-loose font-sans">
+                    駐店德國認證技師，提供專業的清潔、潤滑與調校 (CLA) 服務，確保每一次過片與快門釋放都完美無瑕。
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Liquid Wipe Gallery Section -->
+    <section id="collection" class="py-24 relative z-10 border-t border-white/5 bg-gradient-to-b from-transparent to-[#0a0a0a]">
+        <div class="max-w-[90%] mx-auto">
+            <div class="flex justify-between items-end mb-16 px-4">
+                <h2 class="font-serif text-5xl md:text-7xl text-white">The Vault</h2>
+                <a href="#" class="font-sans text-xs uppercase tracking-[0.2em] text-brand-400 hover:text-white transition-colors hover-trigger flex items-center gap-2">
+                    View All <iconify-icon icon="lucide:arrow-right"></iconify-icon>
+                </a>
+            </div>
+
+            <!-- Staggered Layout with Liquid Wipe Effect -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-12 md:gap-24">
+                
+                <div class="group relative hover-trigger liquid-trigger mt-0 md:mt-24">
+                    <div class="w-full h-[60vh] rounded-[2.5rem] overflow-hidden relative glass-panel">
+                        <img src="https://images.unsplash.com/photo-1526176504222-67500300a427?q=80&w=1200" class="w-full h-[120%] object-cover parallax-img liquid-image" alt="Hasselblad Medium Format">
+                        <div class="absolute inset-0 bg-black/40 group-hover:bg-black/10 transition-colors duration-700"></div>
+                    </div>
+                    <div class="mt-8 flex justify-between items-start px-4">
+                        <div>
+                            <span class="font-sans text-[10px] tracking-[0.2em] text-brand-500 uppercase mb-2 block">Medium Format</span>
+                            <h3 class="font-serif text-3xl text-white">Hasselblad 500C/M</h3>
+                        </div>
+                        <span class="font-sans text-sm text-white/40">1970s</span>
+                    </div>
+                </div>
+
+                <div class="group relative hover-trigger liquid-trigger">
+                    <div class="w-full h-[70vh] rounded-[2.5rem] overflow-hidden relative glass-panel">
+                        <img src="https://images.unsplash.com/photo-1549887552-cb1071d3e5ca?q=80&w=1200" class="w-full h-[120%] object-cover parallax-img liquid-image" alt="Leica Rangefinder">
+                        <div class="absolute inset-0 bg-black/40 group-hover:bg-black/10 transition-colors duration-700"></div>
+                    </div>
+                    <div class="mt-8 flex justify-between items-start px-4">
+                        <div>
+                            <span class="font-sans text-[10px] tracking-[0.2em] text-brand-500 uppercase mb-2 block">Rangefinder</span>
+                            <h3 class="font-serif text-3xl text-white">Leica M6 Classic</h3>
+                        </div>
+                        <span class="font-sans text-sm text-white/40">1984</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+    <!-- Global Partners -->
+    <section class="py-24 relative z-10 bg-[#050505]">
+        <div class="max-w-7xl mx-auto px-6 text-center">
+            <span class="font-sans text-[10px] font-semibold text-white/30 tracking-[0.3em] uppercase mb-16 block">Partnered with Legends</span>
+            <div class="flex flex-wrap justify-center items-center gap-16 md:gap-32 text-white/20 grayscale transition-all">
+                <iconify-icon icon="simple-icons:kodak" class="text-6xl hover:text-white hover:grayscale-0 hover:scale-110 transition-all duration-500 hover-trigger"></iconify-icon>
+                <iconify-icon icon="simple-icons:fujifilm" class="text-5xl hover:text-white hover:grayscale-0 hover:scale-110 transition-all duration-500 hover-trigger"></iconify-icon>
+                <iconify-icon icon="simple-icons:leica" class="text-6xl hover:text-red-600 hover:grayscale-0 hover:scale-110 transition-all duration-500 hover-trigger"></iconify-icon>
+                <iconify-icon icon="simple-icons:canon" class="text-5xl hover:text-white hover:grayscale-0 hover:scale-110 transition-all duration-500 hover-trigger"></iconify-icon>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer / Big CTA -->
+    <footer class="relative min-h-[90vh] flex flex-col justify-center items-center px-6 overflow-hidden z-10 glass-panel mt-20 rounded-t-[3rem]">
+        <div class="absolute inset-0 opacity-30 pointer-events-none mix-blend-overlay">
+            <img src="https://images.unsplash.com/photo-1520336965178-503eb1b6c7fc?q=80&w=2000" class="w-full h-[150%] object-cover parallax-bg-footer grayscale" alt="Dark Room">
+        </div>
+        
+        <div class="text-center z-20">
+            <span class="font-sans text-brand-500 text-sm font-semibold tracking-[0.3em] uppercase mb-6 block">Ready to Shoot?</span>
+            <h2 class="font-serif text-[10vw] md:text-[8vw] leading-[0.9] text-white mb-12 hover-trigger">
+                Capture the<br>
+                <span class="text-white/40 italic">Unseen.</span>
+            </h2>
+            
+            <a href="#" class="inline-flex items-center gap-6 bg-white text-black px-10 py-5 rounded-full font-sans text-sm font-bold tracking-[0.2em] uppercase hover:bg-brand-400 hover:text-white transition-colors duration-500 group hover-trigger">
+                <span>Explore the Vault</span>
+                <span class="w-8 h-8 rounded-full bg-black/10 flex items-center justify-center group-hover:bg-white/20 transition-colors">
+                    <iconify-icon icon="lucide:arrow-right" class="group-hover:translate-x-1 transition-transform duration-300"></iconify-icon>
+                </span>
+            </a>
+        </div>
+        
+        <div class="absolute bottom-10 w-full px-12 flex flex-col md:flex-row justify-between items-center gap-4 text-white/30 font-sans text-[10px] uppercase tracking-widest z-20">
+            <span>© 2026 LUMINA FILM CO.</span>
+            <span>Design by Chief Creative Officer</span>
+            <div class="flex gap-6">
+                <a href="#" class="hover:text-brand-400 transition-colors hover-trigger">IG</a>
+                <a href="#" class="hover:text-brand-400 transition-colors hover-trigger">TW</a>
+                <a href="#" class="hover:text-brand-400 transition-colors hover-trigger">YT</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+    
+    <script>
+        gsap.registerPlugin(ScrollTrigger);
+
+        /* =========================================
+           1. Custom Cursor Logic
+           ========================================= */
+        const cursorDot = document.querySelector('.cursor-dot');
+        const cursorRing = document.querySelector('.cursor-ring');
+        const hoverTriggers = document.querySelectorAll('.hover-trigger');
+
+        let mouseX = window.innerWidth / 2;
+        let mouseY = window.innerHeight / 2;
+        let ringX = mouseX;
+        let ringY = mouseY;
+
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            cursorDot.style.left = `${mouseX}px`;
+            cursorDot.style.top = `${mouseY}px`;
+        });
+
+        const renderCursor = () => {
+            ringX += (mouseX - ringX) * 0.15;
+            ringY += (mouseY - ringY) * 0.15;
+            cursorRing.style.left = `${ringX}px`;
+            cursorRing.style.top = `${ringY}px`;
+            requestAnimationFrame(renderCursor);
+        };
+        renderCursor();
+
+        hoverTriggers.forEach(trigger => {
+            trigger.addEventListener('mouseenter', () => document.body.classList.add('hovering'));
+            trigger.addEventListener('mouseleave', () => document.body.classList.remove('hovering'));
+        });
+
+        /* =========================================
+           2. WebGL Fluid Ambient Background (Three.js)
+           ========================================= */
+        const canvas = document.getElementById('webgl-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+        // Cinematic Fluid/Noise Shader
+        const vertexShader = `
+            varying vec2 vUv;
+            void main() {
+                vUv = uv;
+                gl_Position = vec4(position, 1.0);
+            }
+        `;
+        const fragmentShader = `
+            uniform float u_time;
+            uniform vec2 u_mouse;
+            uniform vec2 u_resolution;
+            varying vec2 vUv;
+
+            // Simple noise function
+            float random(vec2 st) { return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123); }
+            float noise(vec2 st) {
+                vec2 i = floor(st);
+                vec2 f = fract(st);
+                float a = random(i);
+                float b = random(i + vec2(1.0, 0.0));
+                float c = random(i + vec2(0.0, 1.0));
+                float d = random(i + vec2(1.0, 1.0));
+                vec2 u = f * f * (3.0 - 2.0 * f);
+                return mix(a, b, u.x) + (c - a)* u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+            }
+
+            void main() {
+                vec2 st = gl_FragCoord.xy / u_resolution.xy;
+                st.x *= u_resolution.x / u_resolution.y;
+
+                // Mouse interaction displacement
+                vec2 mousePos = u_mouse / u_resolution;
+                float dist = distance(st, mousePos * vec2(u_resolution.x/u_resolution.y, 1.0));
+                float influence = smoothstep(0.5, 0.0, dist);
+
+                // Fluid distortion
+                vec2 pos = st * 2.5;
+                float n = noise(pos + u_time * 0.1 + influence * 0.5);
+                pos += n * 0.5;
+                float n2 = noise(pos + u_time * 0.15);
+
+                // Deep amber / cinematic dark palette
+                vec3 color1 = vec3(0.02, 0.02, 0.02); // Deep Black
+                vec3 color2 = vec3(0.12, 0.06, 0.02); // Dark Amber
+                
+                vec3 finalColor = mix(color1, color2, n2 * (1.0 + influence));
+                
+                gl_FragColor = vec4(finalColor, 1.0);
+            }
+        `;
+
+        const uniforms = {
+            u_time: { value: 0.0 },
+            u_mouse: { value: new THREE.Vector2() },
+            u_resolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) }
+        };
+
+        const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms });
+        const geometry = new THREE.PlaneGeometry(2, 2);
+        const mesh = new THREE.Mesh(geometry, material);
+        scene.add(mesh);
+
+        window.addEventListener('resize', () => {
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            uniforms.u_resolution.value.set(window.innerWidth, window.innerHeight);
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            uniforms.u_mouse.value.set(e.clientX, window.innerHeight - e.clientY);
+        });
+
+        const animateWebGL = (time) => {
+            uniforms.u_time.value = time * 0.001;
+            renderer.render(scene, camera);
+            requestAnimationFrame(animateWebGL);
+        };
+        requestAnimationFrame(animateWebGL);
+
+        /* =========================================
+           3. GSAP 4-Column Clip Dropdown & Animations
+           ========================================= */
+        
+        // Initial setup for clip-path dropdown
+        gsap.set('.col-wrap', { clipPath: 'polygon(0 0, 100% 0, 100% 0, 0 0)' });
+        
+        const tlLoad = gsap.timeline({ defaults: { ease: 'power4.inOut' } });
+
+        // Staggered columns reveal
+        tlLoad.to('.col-wrap', {
+            clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 100%)',
+            duration: 1.8,
+            stagger: 0.15
+        }, 0.2);
+
+        // Image scale down effect (parallax load)
+        tlLoad.to('.col-inner', {
+            scale: 1,
+            duration: 2,
+            stagger: 0.15
+        }, 0.2);
+
+        // Text Reveal
+        tlLoad.to('.hero-text', {
+            y: '0%',
+            duration: 1.2,
+            stagger: 0.1,
+            ease: 'power3.out'
+        }, 1.0);
+
+        // Scroll line infinite animation
+        gsap.to('.scroll-line', {
+            y: '100%',
+            duration: 1.5,
+            repeat: -1,
+            ease: 'power2.inOut'
+        });
+
+        /* =========================================
+           4. GSAP ScrollTrigger Effects
+           ========================================= */
+
+        // Reveal Cards
+        gsap.utils.toArray('.gs-reveal').forEach((elem) => {
+            gsap.fromTo(elem, 
+                { y: 60, opacity: 0 },
+                {
+                    y: 0, opacity: 1,
+                    duration: 1.2,
+                    ease: 'power3.out',
+                    scrollTrigger: { trigger: elem, start: 'top 85%' }
+                }
+            );
+        });
+
+        // Parallax Images
+        gsap.utils.toArray('.parallax-img').forEach((img) => {
+            gsap.to(img, {
+                yPercent: -15,
+                ease: 'none',
+                scrollTrigger: {
+                    trigger: img.parentElement,
+                    start: 'top bottom',
+                    end: 'bottom top',
+                    scrub: 1
+                }
+            });
+        });
+
+        // Footer Parallax
+        gsap.to('.parallax-bg-footer', {
+            yPercent: -20,
+            ease: 'none',
+            scrollTrigger: {
+                trigger: 'footer',
+                start: 'top bottom',
+                end: 'bottom bottom',
+                scrub: true
+            }
+        });
+
+        /* =========================================
+           5. Liquid Wipe Effect via SVG Filter & GSAP
+           ========================================= */
+        const liquidTriggers = document.querySelectorAll('.liquid-trigger');
+        const liquidFilter = document.querySelector('#liquid-displacement');
+
+        liquidTriggers.forEach(trigger => {
+            trigger.addEventListener('mouseenter', () => {
+                gsap.to(liquidFilter, { attr: { scale: 50 }, duration: 0.8, ease: "power2.out" });
+                gsap.to(liquidFilter, { attr: { scale: 0 }, duration: 1.2, ease: "power2.inOut", delay: 0.2 });
+            });
+        });
+
+    </script>
+</body>
+</html>
